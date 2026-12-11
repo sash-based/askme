@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ASKME — opinions, answered</title>
+<meta name="theme-color" content="#10111a">
+<style>
+:root{--bg:#10111a;--panel:#191b28;--panel2:#222538;--text:#f4f4fb;--muted:#a6abc0;--accent:#a78bfa;--line:#34374d;--good:#6ee7b7}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0%,#282044 0,transparent 35%),var(--bg);color:var(--text);font:15px/1.5 Inter,system-ui,-apple-system,Segoe UI,sans-serif}
+.wrap{max-width:900px;margin:auto;padding:28px 18px 70px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:34px}
+.logo{font-weight:900;letter-spacing:2px;font-size:22px}.logo span{color:var(--accent)}.tag{color:var(--muted);font-size:13px}
+h1{font-size:clamp(30px,6vw,48px);line-height:1.08;margin:10px 0 12px;letter-spacing:-1.5px}h2{margin:0 0 12px;font-size:22px}p{color:var(--muted)}
+.card{background:rgba(25,27,40,.94);border:1px solid var(--line);border-radius:20px;padding:22px;margin:18px 0;box-shadow:0 18px 60px #0002}
+label{display:block;font-weight:650;margin:13px 0 7px}input,textarea{width:100%;background:#10121d;border:1px solid var(--line);border-radius:11px;color:var(--text);padding:12px 13px;font:inherit;outline:none}
+input:focus,textarea:focus{border-color:var(--accent)}textarea{resize:vertical;min-height:72px}
+button,.btn{border:0;border-radius:12px;padding:12px 17px;font:700 14px inherit;cursor:pointer;background:var(--accent);color:#171323}
+button.secondary{background:var(--panel2);color:var(--text);border:1px solid var(--line)}button:disabled{opacity:.5;cursor:not-allowed}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:1}.hidden{display:none!important}
+.question{border:1px solid var(--line);border-radius:15px;padding:16px;margin:14px 0;background:#151725}
+.qhead{display:flex;justify-content:space-between;gap:12px;align-items:center}.qhead strong{color:var(--accent)}
+.option-editor{display:grid;grid-template-columns:1fr 130px;gap:10px;margin:10px 0;align-items:center}
+.preview[hidden]{display:none}.preview{width:100%;height:80px;object-fit:cover;border-radius:9px;border:1px solid var(--line);background:#10121d}
+.options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+.choice{border:1px solid var(--line);background:#151725;border-radius:14px;padding:10px;cursor:pointer;text-align:left;color:var(--text)}
+.choice.selected{border:2px solid var(--accent);background:#29213f}.choice img{width:100%;height:130px;object-fit:cover;border-radius:9px;margin-bottom:7px}
+.small{font-size:12px;color:var(--muted)}.status{padding:12px 14px;border-radius:12px;background:#20283a;color:var(--good);margin:12px 0;overflow-wrap:anywhere}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}.actions button{flex:1}
+.progress{height:6px;background:#292c3e;border-radius:20px;overflow:hidden;margin:12px 0}.progress div{height:100%;background:var(--accent);width:0}
+.answer{border-top:1px solid var(--line);padding:14px 0}.answer b{display:block;margin-bottom:5px}
+footer{text-align:center;color:var(--muted);font-size:12px;margin-top:35px}
+@media(max-width:560px){.options{grid-template-columns:1fr}.option-editor{grid-template-columns:1fr}.top{align-items:flex-start}.card{padding:17px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">ASK<span>ME</span> ✨</div><div class="tag">Opinions, answered.</div></div>
+  <section id="home">
+    <h1>Curious what<br>people think?</h1>
+    <p>Create a 10-question form, share it with anyone, and privately see their answers.</p>
+    <div class="card">
+      <h2>Create your questionnaire</h2>
+      <label for="person">Who is this form about?</label><input id="person" maxlength="80" placeholder="Enter a person's name">
+      <div id="editor"></div>
+      <div class="actions"><button id="publish">Publish questionnaire</button><button class="secondary" id="fillDemo">Load example questions</button></div>
+      <p class="small">Create exactly 10 questions. Each question needs 4 options. Photos are optional.</p>
+    </div>
+  </section>
+
+  <section id="answerPage" class="hidden">
+    <h1 id="answerTitle">Questionnaire</h1><p>Choose one answer for each question.</p>
+    <div class="card"><label for="answerer">Your name</label><input id="answerer" maxlength="80" placeholder="Enter your name"><div id="answerQuestions"></div><div class="actions"><button id="submitAnswers">Submit answers</button></div></div>
+  </section>
+
+  <section id="thanks" class="hidden"><div class="card"><h1>Thank you! ✨</h1><p>Your answers have been submitted.</p></div></section>
+
+  <section id="adminPage" class="hidden">
+    <h1>Response dashboard</h1><p id="adminSubtitle">Private results</p>
+    <div class="card"><div class="row"><h2>Responses</h2><button class="secondary" id="refresh">Refresh</button></div><div id="results"></div></div>
+  </section>
+  <footer>ASKME · Share opinions, keep responses private.</footer>
+</div>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
+import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
+
+/* 1. Replace these values with your Firebase project's web app config. */
+const firebaseConfig = {
+  apiKey: "PASTE_API_KEY",
+  authDomain: "PASTE_PROJECT_ID.firebaseapp.com",
+  projectId: "PASTE_PROJECT_ID",
+  storageBucket: "PASTE_PROJECT_ID.appspot.com",
+  appId: "PASTE_APP_ID"
+};
+const configured = !Object.values(firebaseConfig).some(v => String(v).includes("PASTE_"));
+let app, functions, storage, createFormCall, submitResponseCall, getResultsCall;
+if (configured) {
+  app = initializeApp(firebaseConfig);
+  functions = getFunctions(app);
+  storage = getStorage(app);
+  createFormCall = httpsCallable(functions, "createForm");
+  submitResponseCall = httpsCallable(functions, "submitResponse");
+  getResultsCall = httpsCallable(functions, "getResults");
+}
+const $ = id => document.getElementById(id);
+const show = id => { ["home","answerPage","thanks","adminPage"].forEach(x=>$(x).classList.add("hidden")); $(id).classList.remove("hidden"); };
+const escapeHtml = s => String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const state = { questions: [], answers: {} };
+
+function makeEditor() {
+  $("editor").innerHTML = "";
+  for(let i=0;i<10;i++){
+    const q=state.questions[i] || {text:"",options:[{text:"",file:null},{text:"",file:null},{text:"",file:null},{text:"",file:null}]};
+    state.questions[i]=q;
+    const box=document.createElement("div"); box.className="question";
+    box.innerHTML=`<div class="qhead"><strong>QUESTION ${i+1} / 10</strong><span class="small">4 options</span></div>
+      <label>Question</label><textarea maxlength="300" data-q="${i}" placeholder="Type your question...">${escapeHtml(q.text)}</textarea>
+      <div class="small">Options and optional photos</div><div class="opts"></div>`;
+    const opts=box.querySelector(".opts");
+    q.options.forEach((o,j)=>{
+      const line=document.createElement("div");line.className="option-editor";
+      line.innerHTML=`<div><label>Option ${j+1}</label><input maxlength="180" data-q="${i}" data-o="${j}" placeholder="Type an answer option" value="${escapeHtml(o.text)}"><input type="file" accept="image/*" data-photo-q="${i}" data-photo-o="${j}"><div class="small">Optional image (max 4 MB)</div></div><img class="preview" alt="Option image preview" hidden>`;
+      const img=line.querySelector("img");
+      if(o.preview){img.src=o.preview;img.hidden=false;}
+      line.querySelector("input[type=file]").addEventListener("change",e=>{
+        const f=e.target.files[0]; if(!f)return;
+        if(f.size>4*1024*1024){alert("Please choose an image under 4 MB.");e.target.value="";return;}
+        if(!f.type.startsWith("image/")){alert("Please choose an image file.");e.target.value="";return;}
+        q.options[j].file=f;q.options[j].preview=URL.createObjectURL(f);img.src=q.options[j].preview;img.hidden=false;
+      });
+      opts.appendChild(line);
+    });
+    $("editor").appendChild(box);
+  }
+  $("editor").querySelectorAll("textarea[data-q]").forEach(el=>el.addEventListener("input",()=>state.questions[+el.dataset.q].text=el.value));
+  $("editor").querySelectorAll('input[data-o]').forEach(el=>el.addEventListener("input",()=>state.questions[+el.dataset.q].options[+el.dataset.o].text=el.value));
+}
+makeEditor();
+
+$("fillDemo").onclick=()=>{
+  const qs=[
+    ["What do you think is my strongest quality?",["Creativity","Humour","Kindness","Confidence"]],
+    ["Which kind of day suits me best?",["Adventure","Relaxing","Creative","Social"]],
+    ["What should I try next?",["A new hobby","A sport","Learning an instrument","Travelling"]],
+    ["Which describes my vibe?",["Calm","Energetic","Funny","Thoughtful"]],
+    ["What type of music fits me?",["Pop","Rock","Electronic","Classical"]],
+    ["What am I most likely to choose?",["Movies","Music","Games","Books"]],
+    ["Where would I enjoy going?",["Mountains","Beach","City","Countryside"]],
+    ["What skill should I develop?",["Leadership","Art","Technology","Communication"]],
+    ["What makes a great friend?",["Trust","Humour","Support","Honesty"]],
+    ["What do you think I should be known for?",["Ideas","Effort","Personality","Achievements"]]
+  ];
+  state.questions=qs.map(([text,opts])=>({text,options:opts.map(text=>({text,file:null}))}));makeEditor();
+};
+
+async function uploadOptionImages(formId, questions) {
+  for(let i=0;i<questions.length;i++) for(let j=0;j<4;j++){
+    const f=state.questions[i].options[j].file;
+    if(f){
+      const path=`forms/${formId}/q${i}_o${j}_${crypto.randomUUID()}`;
+      const r=ref(storage,path);
+      await uploadBytes(r,f,{contentType:f.type});
+      questions[i].options[j].imageUrl=await getDownloadURL(r);
+    }
+  }
+}
+$("publish").onclick=async()=>{
+  const person=$("person").value.trim();
+  if(!person){alert("Enter the person's name.");return;}
+  for(let i=0;i<10;i++){
+    const q=state.questions[i];
+    if(!q.text.trim()){alert(`Please enter question ${i+1}.`);return;}
+    if(q.options.some(o=>!o.text.trim())){alert(`Please fill all 4 options for question ${i+1}.`);return;}
+  }
+  if(!configured){alert("Connect Firebase first. Open README.txt in the downloaded project and add your Firebase config.");return;}
+  const btn=$("publish");btn.disabled=true;btn.textContent="Publishing...";
+  try{
+    const questions=state.questions.map(q=>({text:q.text.trim(),options:q.options.map(o=>({text:o.text.trim()}))}));
+    const created=await createFormCall({person,questions});
+    const {formId,adminToken}=created.data;
+    await uploadOptionImages(formId,questions);
+    // Save image URLs by creating the form's image metadata update through the same trusted function.
+    await createFormCall({person,questions,formId,adminToken,updateImages:true});
+    const publicUrl=`${location.origin}${location.pathname}?form=${encodeURIComponent(formId)}`;
+    const adminUrl=`${location.origin}${location.pathname}#admin=${encodeURIComponent(adminToken)}&form=${encodeURIComponent(formId)}`;
+    const shareText=`Please fill my form to see what others think of my opinions ✨\n\n${publicUrl}`;
+    show("home");
+    $("editor").innerHTML=`<div class="status"><b>Published successfully!</b><br>Public link: <a href="${publicUrl}" target="_blank">${publicUrl}</a><br><br><b>Private admin link — keep this secret:</b><br><a href="${adminUrl}" target="_blank">Open private dashboard</a></div>
+      <div class="actions"><button id="copyPublic">Copy public link</button><button id="whatsapp">Share on WhatsApp</button><button class="secondary" id="copyAdmin">Copy private admin link</button></div>`;
+    $("copyPublic").onclick=()=>navigator.clipboard.writeText(publicUrl);
+    $("copyAdmin").onclick=()=>navigator.clipboard.writeText(adminUrl);
+    $("whatsapp").onclick=()=>window.open(`https://wa.me/?text=${encodeURIComponent(shareText)}`,"_blank");
+  }catch(e){alert(e.message||"Could not publish. Check Firebase setup.");}
+  finally{btn.disabled=false;btn.textContent="Publish questionnaire";}
+};
+
+async function loadAnswerForm(formId){
+  if(!configured){alert("Firebase is not configured yet.");return;}
+  const {data}=await getResultsCall({formId,publicOnly:true});
+  $("answerTitle").textContent=`${data.person}'s questionnaire`;
+  $("answerQuestions").innerHTML="";
+  data.questions.forEach((q,i)=>{
+    const box=document.createElement("div");box.className="question";
+    box.innerHTML=`<div class="qhead"><strong>QUESTION ${i+1} / 10</strong></div><h3>${escapeHtml(q.text)}</h3><div class="options"></div>`;
+    const grid=box.querySelector(".options");
+    q.options.forEach((o,j)=>{
+      const b=document.createElement("button");b.type="button";b.className="choice";
+      b.innerHTML=`${o.imageUrl?`<img src="${escapeHtml(o.imageUrl)}" alt="">`:""}<span>${escapeHtml(o.text)}</span>`;
+      b.onclick=()=>{box.querySelectorAll(".choice").forEach(x=>x.classList.remove("selected"));b.classList.add("selected");state.answers[i]=j;};
+      grid.appendChild(b);
+    });
+    $("answerQuestions").appendChild(box);
+  });
+  $("submitAnswers").onclick=async()=>{
+    const name=$("answerer").value.trim();
+    if(!name){alert("Enter your name.");return;}
+    if(Object.keys(state.answers).length!==10){alert("Please answer all 10 questions.");return;}
+    $("submitAnswers").disabled=true;
+    try{await submitResponseCall({formId,name,answers:Array.from({length:10},(_,i)=>state.answers[i])});show("thanks");}
+    catch(e){alert(e.message||"Could not submit your answers.");$("submitAnswers").disabled=false;}
+  };
+  show("answerPage");
+}
+
+async function loadAdmin(formId,token){
+  if(!configured){alert("Firebase is not configured yet.");return;}
+  const {data}=await getResultsCall({formId,adminToken:token});
+  $("adminSubtitle").textContent=`Results for ${data.person} · ${data.responses.length} response(s)`;
+  const root=$("results");root.innerHTML="";
+  if(!data.responses.length){root.innerHTML="<p>No one has answered yet.</p>";}
+  data.responses.forEach((r,idx)=>{
+    const div=document.createElement("div");div.className="question";
+    div.innerHTML=`<h3>${idx+1}. ${escapeHtml(r.name)}</h3><div class="small">${new Date(r.createdAt).toLocaleString()}</div>`;
+    r.answers.forEach((a,i)=>{
+      const q=data.questions[i],o=q.options[a];
+      const line=document.createElement("div");line.className="answer";
+      line.innerHTML=`<b>${i+1}. ${escapeHtml(q.text)}</b>${escapeHtml(o.text)}${o.imageUrl?`<br><img class="preview" src="${escapeHtml(o.imageUrl)}" alt="">`:""}`;
+      div.appendChild(line);
+    });
+    root.appendChild(div);
+  });
+  show("adminPage");
+  $("refresh").onclick=()=>loadAdmin(formId,token);
+}
+
+const params=new URLSearchParams(location.search);
+const hash=new URLSearchParams(location.hash.replace(/^#/,""));
+const formId=params.get("form")||hash.get("form");
+const adminToken=hash.get("admin");
+if(adminToken&&formId) loadAdmin(formId,adminToken).catch(e=>alert("Private link is invalid or expired."));
+else if(formId) loadAnswerForm(formId).catch(e=>alert("This questionnaire could not be found."));
+</script>
+</body>
+</html>
